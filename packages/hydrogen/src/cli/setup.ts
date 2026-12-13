@@ -1,8 +1,9 @@
-import { spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { createInterface } from "node:readline/promises";
+
+import spawn from "cross-spawn";
 
 import { isObjectRecord } from "../core/utils/record";
 import { getInstalledPackageRoot, syncSkills } from "./skills";
@@ -127,6 +128,8 @@ async function installHydrogen(
 
 function spawnRunCommand(command: string, args: string[], options: { cwd: string }): Promise<void> {
   return new Promise((resolve, reject) => {
+    // On Windows, npm, pnpm, and yarn are `.cmd` shims, which `node:child_process` can't spawn
+    // without a shell. cross-spawn resolves them.
     const child = spawn(command, args, { cwd: options.cwd, stdio: "inherit" });
 
     child.on("error", reject);

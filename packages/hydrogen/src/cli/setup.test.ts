@@ -1,12 +1,16 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, type ChildProcess } from "node:child_process";
+import { EventEmitter } from "node:events";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 
+import spawn from "cross-spawn";
 import { afterEach, describe, it, expect, vi } from "vitest";
 
 import { setupHydrogen, type RunCommand } from "./setup";
 import * as skills from "./skills";
+
+vi.mock("cross-spawn", () => ({ default: vi.fn() }));
 
 function createTempDirectory(): string {
   return mkdtempSync(join(tmpdir(), "hydrogen-cli-"));
@@ -152,6 +156,32 @@ describe("setupHydrogen", () => {
     });
 
     expect(runCommand.calls).toEqual([["npm", ["install", "@shopify/hydrogen"], { cwd: appRoot }]]);
+  });
+
+  it("runs the package manager through cross-spawn, which resolves Windows .cmd shims", async () => {
+    const appRoot = createTempDirectory();
+    const packageRoot = createPackageRoot(["hydrogen-setup"]);
+    vi.mocked(spawn).mockImplementation(() => {
+      const child = new EventEmitter();
+      queueMicrotask(() => child.emit("close", 0));
+      return child as ChildProcess;
+    });
+
+    writeJson(join(appRoot, "package.json"), {
+      dependencies: {},
+    });
+
+    await setupHydrogen({
+      cwd: appRoot,
+      packageRoot,
+      log: vi.fn(),
+      env: { npm_config_user_agent: "npm/11.0.0 node/v24.0.0 win32 x64" },
+    });
+
+    expect(spawn).toHaveBeenCalledExactlyOnceWith("npm", ["install", "@shopify/hydrogen"], {
+      cwd: appRoot,
+      stdio: "inherit",
+    });
   });
 
   it("skips installation when Hydrogen is already installed", async () => {
