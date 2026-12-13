@@ -1277,6 +1277,45 @@ describe("createStorefrontClient", () => {
       await expect(client.graphql(SHOP_QUERY)).rejects.toThrow("abort");
     });
 
+    describe("in a browser without AbortSignal.any", () => {
+      const nativeAny = AbortSignal.any;
+
+      beforeEach(() => {
+        Object.defineProperty(AbortSignal, "any", { configurable: true, value: undefined });
+      });
+
+      afterEach(() => {
+        Object.defineProperty(AbortSignal, "any", {
+          configurable: true,
+          value: nativeAny,
+          writable: true,
+        });
+      });
+
+      it("sends the request", async () => {
+        mockFetch.mockResolvedValueOnce(mockResponse({ data: { shop: { name: "Test Shop" } } }));
+        const client = createPublicClient({ fetch: mockFetch });
+
+        const result = await client.graphql(SHOP_QUERY);
+
+        expect(result.data).toEqual({ shop: { name: "Test Shop" } });
+        expect(mockFetch).toHaveBeenCalledOnce();
+      });
+
+      it("throws StorefrontTimeoutError after timeout", async () => {
+        mockFetch.mockImplementationOnce(
+          (_url: string, init: RequestInit) =>
+            new Promise((_resolve, reject) => {
+              const { signal } = init;
+              signal?.addEventListener("abort", () => reject(signal.reason));
+            }),
+        );
+        const client = createPublicClient({ fetch: mockFetch, defaultTimeoutInMs: 10 });
+
+        await expect(client.graphql(SHOP_QUERY)).rejects.toThrow(StorefrontTimeoutError);
+      });
+    });
+
     it("throws native AbortError on consumer abort, not StorefrontTimeoutError", async () => {
       const controller = new AbortController();
 

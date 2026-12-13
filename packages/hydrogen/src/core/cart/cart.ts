@@ -24,6 +24,7 @@ import {
   VISITOR_CONSENT_COLLECTED_EVENT,
 } from "../shopify-scripts/index";
 import { applyI18nPathPrefix } from "../standard-routes/path";
+import { anyAbortSignal } from "../utils/any-abort-signal";
 import { getCartAttributeFormEntries } from "./form";
 import { DEFAULT_MINIMUM_QUANTITY, sanitizeQuantity } from "./quantity";
 import type {
@@ -1999,7 +2000,7 @@ function createTransactionSignal(
     AbortSignal.timeout(STANDARD_ACTION_TIMEOUT_IN_MS),
   ];
   if (owner) signals.push(owner.controller.signal);
-  return AbortSignal.any(signals);
+  return anyAbortSignal(signals);
 }
 
 function createAbortError(): DOMException {
@@ -2743,7 +2744,7 @@ async function postCartUpdateToEndpoint(
   options?: UpdateCartOptions,
 ): Promise<UpdateCartResult> {
   const timeoutSignal = AbortSignal.timeout(STANDARD_ACTION_TIMEOUT_IN_MS);
-  const signal = options?.signal ? AbortSignal.any([options.signal, timeoutSignal]) : timeoutSignal;
+  const signal = options?.signal ? anyAbortSignal([options.signal, timeoutSignal]) : timeoutSignal;
   const response = await fetch(endpoint, {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -2843,7 +2844,7 @@ async function fetchCart(
   callerSignal?: AbortSignal,
 ): Promise<{ cart: CartResponse | null }> {
   const timeoutSignal = AbortSignal.timeout(STANDARD_ACTION_TIMEOUT_IN_MS);
-  const signal = callerSignal ? AbortSignal.any([callerSignal, timeoutSignal]) : timeoutSignal;
+  const signal = callerSignal ? anyAbortSignal([callerSignal, timeoutSignal]) : timeoutSignal;
   const cartRequestUrl = getCartRequestUrl();
   if (cartRequestUrl) {
     const response = await fetch(cartRequestUrl, {

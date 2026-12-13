@@ -29,6 +29,7 @@ import type { ShopifyLocale } from "../core/i18n/types";
 import type { ShopifyRequestContext } from "../core/request-context";
 import { RATE_LIMITED_STATUS } from "../core/request-routing/rate-limit";
 import { normalizeStoreDomain } from "../core/url";
+import { anyAbortSignal } from "../core/utils/any-abort-signal";
 import type { AnyStorefrontQueryString } from "../graphql";
 import { StorefrontApiError, StorefrontTimeoutError } from "./errors";
 import { getI18nVariableNames } from "./i18n-variables";
@@ -322,7 +323,7 @@ export function createStorefrontClient(args: CreateStorefrontClientArgs): Storef
         // Never follow redirects: runtimes forward custom Shopify credential headers across
         // origins, so a 3xx fails closed through the redirect check below.
         redirect: "manual",
-        signal: externalSignals.length > 0 ? AbortSignal.any(externalSignals) : undefined,
+        signal: externalSignals.length > 0 ? anyAbortSignal(externalSignals) : undefined,
       };
 
       const cacheOptions = createStorefrontCacheOptions(
