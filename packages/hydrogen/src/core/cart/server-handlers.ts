@@ -475,7 +475,7 @@ async function handlePost(
   customerSession?: CartCustomerSession,
   rateLimitHandling?: "response",
 ): Promise<CartPostResult> {
-  const { request, storefrontClient } = context;
+  const { request } = context;
   const isFormRequest = !request.headers.get("content-type")?.includes("application/json");
   const redirectTarget = safeRedirectTarget(request);
 
@@ -493,22 +493,13 @@ async function handlePost(
   if (missingCartResponse) return missingCartResponse;
 
   const { action } = parsedCartRequest;
-  const customerAccess = await getCartCreateCustomerAccess(
-    parsedCartRequest.action,
-    cartId,
-    context,
-    customerSession,
-  );
-  const customerSessionHeaders = customerAccess.commitSession
-    ? await getCustomerSessionHeaders(context)
-    : undefined;
-  const result = await executeCartMutation(
+  const { result, customerSessionHeaders } = await runCartMutation(
     action,
     cartId,
-    storefrontClient,
+    cartId === cookieCartId,
+    context,
     queries,
-    customerAccess.accessToken,
-    customerSessionHeaders,
+    customerSession,
     isFormRequest,
     rateLimitHandling,
   );
@@ -599,6 +590,58 @@ async function executeCartMutation(
       ),
     };
   }
+}
+
+async function runCartMutation(
+  action: CartAction,
+  cartId: string | null,
+  browserOwnsCart: boolean,
+  context: CartPostHandlerContext & Partial<CartCustomerSessionWriteContext>,
+  queries: RuntimeCartQueries,
+  customerSession: CartCustomerSession | undefined,
+  isFormRequest: boolean,
+  rateLimitHandling: "response" | undefined,
+) {
+  const run = async (mutationCartId: string | null) => {
+    const customerAccess = await getCartCreateCustomerAccess(
+      action,
+      mutationCartId,
+      context,
+      customerSession,
+    );
+    const customerSessionHeaders = customerAccess.commitSession
+      ? await getCustomerSessionHeaders(context)
+      : undefined;
+    const result = await executeCartMutation(
+      action,
+      mutationCartId,
+      context.storefrontClient,
+      queries,
+      customerAccess.accessToken,
+      customerSessionHeaders,
+      isFormRequest,
+      rateLimitHandling,
+    );
+    return { result, customerSessionHeaders };
+  };
+
+  const outcome = await run(cartId);
+  if (action.intent !== "add" || cartId === null || !browserOwnsCart) return outcome;
+  if (outcome.result.type !== "mutation" || !isMissingCartResult(outcome.result)) return outcome;
+
+  // A cart cookie outlives its cart when the buyer completes checkout or the cart expires.
+  // Without a new cart, every add fails until the cookie itself expires.
+  return run(null);
+}
+
+/** Whether the Storefront API answered that the cart ID resolves to no cart. */
+function isMissingCartResult(result: MutationResult): boolean {
+  const { cart, userErrors } = result.data;
+  if (cart !== null || !Array.isArray(userErrors)) return false;
+  return userErrors.some((userError: { field?: unknown } | null) => {
+    const field = userError?.field;
+    return Array.isArray(field) && field.length === 1 && field[0] === "cartId";
+  });
 }
 
 async function getCustomerSessionHeaders(

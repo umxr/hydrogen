@@ -48,6 +48,14 @@ const MOCK_CART_LINE = {
   },
 };
 
+// What the Storefront API returns for a cart mutation on a cart ID that resolves to no cart.
+const MISSING_CART_PAYLOAD = {
+  cart: null,
+  userErrors: [
+    { code: "INVALID", field: ["cartId"], message: "The specified cart does not exist." },
+  ],
+};
+
 const MOCK_CART = {
   id: "gid://shopify/Cart/123",
   checkoutUrl: "https://test-store.myshopify.com/checkout",
@@ -2176,6 +2184,125 @@ describe("createCartServerHandlers", () => {
 
       assert(result, "expected a response");
       expect(result.headers.get("set-cookie")).toContain("cart=456");
+    });
+
+    it("creates a new cart and cookie when the cookie cart no longer exists", async () => {
+      mockFetch
+        .mockResolvedValueOnce(mockGqlResponse({ cartLinesAdd: MISSING_CART_PAYLOAD }))
+        .mockResolvedValueOnce(
+          mockGqlResponse({
+            cartCreate: { cart: { ...MOCK_CART, id: "gid://shopify/Cart/456" }, userErrors: [] },
+          }),
+        );
+      const lines = [{ merchandiseId: "gid://shopify/ProductVariant/1", quantity: 1 }];
+
+      const result = await handleCartRequest(
+        createJsonPostRequest({ lines }, "cart=123"),
+        defaultConfig,
+      );
+
+      assert(result, "expected a response");
+      const body = await result.json();
+      expect(body.cart.id).toBe("gid://shopify/Cart/456");
+      expect(body.userErrors).toEqual([]);
+      expect(result.headers.get("set-cookie")).toContain("cart=456");
+      expect(mockFetch).toHaveBeenCalledTimes(2);
+      const [, init] = mockFetch.mock.calls[1];
+      expect(JSON.parse(init.body).variables.input).toEqual({ lines });
+    });
+
+    it("attaches the customer when it replaces a cookie cart that no longer exists", async () => {
+      mockFetch
+        .mockResolvedValueOnce(mockGqlResponse({ cartLinesAdd: MISSING_CART_PAYLOAD }))
+        .mockResolvedValueOnce(
+          mockGqlResponse({
+            cartCreate: { cart: { ...MOCK_CART, id: "gid://shopify/Cart/456" }, userErrors: [] },
+          }),
+        );
+      const customerSession = createCartCustomerSession(CUSTOMER_ACCESS_TOKEN);
+      const cartHandlers = createCartServerHandlers({ customerSession });
+
+      const result = await handleCartRequest(
+        createJsonPostRequest(
+          { lines: [{ merchandiseId: "gid://shopify/ProductVariant/1", quantity: 1 }] },
+          "cart=123",
+        ),
+        defaultConfig,
+        cartHandlers,
+      );
+
+      assert(result, "expected a response");
+      expect(result.headers.get("set-cookie")).toContain("cart=456");
+      const [, init] = mockFetch.mock.calls[1];
+      expect(JSON.parse(init.body).variables.input.buyerIdentity).toEqual({
+        customerAccessToken: CUSTOMER_ACCESS_TOKEN,
+      });
+    });
+
+    it("creates a new cart for a form add when the cookie cart no longer exists", async () => {
+      mockFetch
+        .mockResolvedValueOnce(mockGqlResponse({ cartLinesAdd: MISSING_CART_PAYLOAD }))
+        .mockResolvedValueOnce(
+          mockGqlResponse({
+            cartCreate: { cart: { ...MOCK_CART, id: "gid://shopify/Cart/456" }, userErrors: [] },
+          }),
+        );
+
+      const result = await handleCartRequest(
+        createFormPostRequest(
+          { intent: "add", merchandiseId: "gid://shopify/ProductVariant/1", quantity: "1" },
+          { cookies: "cart=123" },
+        ),
+        defaultConfig,
+      );
+
+      assert(result, "expected a response");
+      expect(result.status).toBe(303);
+      expect(result.headers.get("set-cookie")).toContain("cart=456");
+    });
+
+    it("does not create a cart when an add fails for another reason", async () => {
+      const userErrors = [
+        { code: "INVALID", field: ["lines", "0", "merchandiseId"], message: "Invalid variant." },
+      ];
+      mockFetch.mockResolvedValueOnce(
+        mockGqlResponse({ cartLinesAdd: { cart: null, userErrors } }),
+      );
+
+      const result = await handleCartRequest(
+        createJsonPostRequest(
+          { lines: [{ merchandiseId: "gid://shopify/ProductVariant/1", quantity: 1 }] },
+          "cart=123",
+        ),
+        defaultConfig,
+      );
+
+      assert(result, "expected a response");
+      const body = await result.json();
+      expect(body).toMatchObject({ cart: null, userErrors });
+      expect(result.headers.get("set-cookie")).toBeNull();
+      expect(mockFetch).toHaveBeenCalledOnce();
+    });
+
+    it("does not create a cart when a body cartId that the browser does not own no longer exists", async () => {
+      mockFetch.mockResolvedValueOnce(mockGqlResponse({ cartLinesAdd: MISSING_CART_PAYLOAD }));
+
+      const result = await handleCartRequest(
+        createJsonPostRequest(
+          {
+            cartId: "gid://shopify/Cart/body-cart",
+            lines: [{ merchandiseId: "gid://shopify/ProductVariant/1", quantity: 1 }],
+          },
+          "cart=123",
+        ),
+        defaultConfig,
+      );
+
+      assert(result, "expected a response");
+      const body = await result.json();
+      expect(body.cart).toBeNull();
+      expect(result.headers.get("set-cookie")).toBeNull();
+      expect(mockFetch).toHaveBeenCalledOnce();
     });
 
     it("updates cookie when body cartId matches cookie cart ID after normalization", async () => {
