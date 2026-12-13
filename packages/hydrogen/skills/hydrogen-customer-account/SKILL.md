@@ -56,7 +56,7 @@ const customerAccountHandlers = createCustomerAccountServerHandlers({
 
 With this wiring, Hydrogen owns the whole loop:
 
-- New carts are created with the current customer's buyer identity when the session has a usable access token or successfully refreshed access token, and authenticated cart reads mark checkout URLs with `logged_in=true` (from the cart handlers' `customerSession` option).
+- New carts are created with the current customer's buyer identity when the session has a usable access token or successfully refreshed access token, and authenticated cart reads and JSON cart changes mark checkout URLs with `logged_in=true` (from the cart handlers' `customerSession` option).
 - Authorization and refresh (including a refresh by the widget data route) attach the customer to the cart from the request's cart cookie; a definitive refresh rejection detaches it. Transient refresh failures leave the cart untouched.
 - Logout detaches the customer from the cart.
 

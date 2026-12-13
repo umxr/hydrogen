@@ -851,6 +851,74 @@ describe("createCartServerHandlers", () => {
       expect(body.userErrors).toEqual([]);
     });
 
+    it("marks checkout URLs as logged in after a cart change for customer sessions", async () => {
+      mockFetch.mockResolvedValueOnce(
+        mockGqlResponse({ cartLinesAdd: { cart: MOCK_CART, userErrors: [] } }),
+      );
+      const customerSession = createCartCustomerSession(CUSTOMER_ACCESS_TOKEN);
+      const cartHandlers = createCartServerHandlers({ customerSession });
+
+      const result = await handleCartRequest(
+        createJsonPostRequest(
+          { lines: [{ merchandiseId: "gid://shopify/ProductVariant/1", quantity: 1 }] },
+          "cart=123",
+        ),
+        defaultConfig,
+        cartHandlers,
+      );
+
+      assert(result, "expected a response");
+      const body = await result.json();
+      expect(body.cart).toEqual({
+        ...MOCK_CART,
+        checkoutUrl: "https://test-store.myshopify.com/checkout?logged_in=true",
+      });
+      expect(body.userErrors).toEqual([]);
+    });
+
+    it("marks checkout URLs as logged in when an add creates the cart", async () => {
+      mockFetch.mockResolvedValueOnce(
+        mockGqlResponse({ cartCreate: { cart: MOCK_CART, userErrors: [] } }),
+      );
+      const customerSession = createCartCustomerSession(CUSTOMER_ACCESS_TOKEN);
+      const cartHandlers = createCartServerHandlers({ customerSession });
+
+      const result = await handleCartRequest(
+        createJsonPostRequest({
+          lines: [{ merchandiseId: "gid://shopify/ProductVariant/1", quantity: 1 }],
+        }),
+        defaultConfig,
+        cartHandlers,
+      );
+
+      assert(result, "expected a response");
+      const body = await result.json();
+      expect(body.cart.checkoutUrl).toBe(
+        "https://test-store.myshopify.com/checkout?logged_in=true",
+      );
+    });
+
+    it("leaves checkout URLs unchanged after a cart change for anonymous customer sessions", async () => {
+      mockFetch.mockResolvedValueOnce(
+        mockGqlResponse({ cartLinesAdd: { cart: MOCK_CART, userErrors: [] } }),
+      );
+      const customerSession = createCartCustomerSession(undefined, false);
+      const cartHandlers = createCartServerHandlers({ customerSession });
+
+      const result = await handleCartRequest(
+        createJsonPostRequest(
+          { lines: [{ merchandiseId: "gid://shopify/ProductVariant/1", quantity: 1 }] },
+          "cart=123",
+        ),
+        defaultConfig,
+        cartHandlers,
+      );
+
+      assert(result, "expected a response");
+      const body = await result.json();
+      expect(body.cart.checkoutUrl).toBe(MOCK_CART.checkoutUrl);
+    });
+
     it("associates new carts with the customer session", async () => {
       mockFetch.mockResolvedValueOnce(
         mockGqlResponse({ cartCreate: { cart: MOCK_CART, userErrors: [] } }),

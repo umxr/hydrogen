@@ -202,7 +202,7 @@ export type CartServerHandlersWithCustomerSession<
   /** Returns the cart like the GET handler in `CartServerHandlers`. For a logged-in customer, the handler adds `logged_in=true` to the checkout URL. */
   get: CartGetHandler<TCart, CartGetHandlerContext & CartCustomerSessionReadContext>;
   /**
-   * Runs cart changes like the POST handler in `CartServerHandlers`. When an add creates a cart for a logged-in customer, the handler attaches the customer to the new cart. When the handler refreshes the customer's access token and the mutation then fails, it returns `cart_mutation_failed` with status `500`. With `rateLimitHandling: "response"`, Storefront API rate limits return that code with status `429` instead.
+   * Runs cart changes like the POST handler in `CartServerHandlers`. For a logged-in customer, the handler adds `logged_in=true` to the checkout URL in a JSON result. When an add creates a cart for a logged-in customer, the handler attaches the customer to the new cart. When the handler refreshes the customer's access token and the mutation then fails, it returns `cart_mutation_failed` with status `500`. With `rateLimitHandling: "response"`, Storefront API rate limits return that code with status `429` instead.
    */
   post: CartPostHandler<CartPostHandlerContext & CartCustomerSessionWriteContext>;
 };
@@ -523,7 +523,10 @@ async function handlePost(
   }
 
   if (isFormRequest) return redirectResult(redirectTarget, headers);
-  return jsonResult(result.data, headers);
+
+  // The store replaces its checkout URL with the one in this response, so mark it like GET does.
+  const cart = await addLoggedInCheckoutParam(result.data.cart, context, customerSession);
+  return jsonResult({ ...result.data, cart }, headers);
 }
 
 async function parseCartAction(
@@ -625,7 +628,7 @@ function safeRedirectTarget(request: Request): string {
 }
 
 type MutationResult = {
-  data: Record<string, unknown>;
+  data: { cart: Record<string, unknown> | null; userErrors: unknown; warnings: unknown };
   cartId: string | null;
   headers: Headers;
 };
@@ -807,7 +810,7 @@ async function getCartCreateCustomerAccess(
   };
 }
 
-async function addLoggedInCheckoutParam<TCart extends CartData>(
+async function addLoggedInCheckoutParam<TCart extends { checkoutUrl?: unknown }>(
   cart: TCart | null,
   context: Partial<CartCustomerSessionReadContext>,
   customerSession?: CartCustomerSession,
@@ -816,7 +819,7 @@ async function addLoggedInCheckoutParam<TCart extends CartData>(
   assertCustomerSessionReadContext(context);
   if (!(await customerSession.isLoggedIn(context.sessionManager, context.requestContext)))
     return cart;
-  if (!cart.checkoutUrl) return cart;
+  if (typeof cart.checkoutUrl !== "string" || !cart.checkoutUrl) return cart;
 
   const checkoutUrl = new URL(cart.checkoutUrl);
   checkoutUrl.searchParams.set("logged_in", "true");
