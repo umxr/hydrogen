@@ -168,10 +168,7 @@ export function createFetchWithCache({
             }
 
             return {
-              data: await serializeResponse(response, {
-                cacheable: false,
-                fallbackOnError: true,
-              }),
+              data: await serializeResponse(response, { cacheable: false }),
               shouldCache: false,
             };
           }
@@ -189,20 +186,14 @@ export function createFetchWithCache({
 
           if (!shouldCache) {
             return {
-              data: await serializeResponse(response, {
-                bodyReader,
-                cacheable: false,
-                fallbackOnError: true,
-              }),
+              data: await serializeResponse(response, { bodyReader, cacheable: false }),
               shouldCache: false,
             };
           }
 
-          const data = await serializeResponse(response, {
-            bodyReader,
-            cacheable: true,
-            fallbackOnError: true,
-          });
+          // A body that fails to read rejects the call, like a fetch that fails. An empty
+          // `200` in its place would hide timeouts and aborts and skip stale-if-error.
+          const data = await serializeResponse(response, { bodyReader, cacheable: true });
 
           return {
             data,

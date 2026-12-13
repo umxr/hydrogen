@@ -1277,6 +1277,42 @@ describe("createStorefrontClient", () => {
       await expect(client.graphql(SHOP_QUERY)).rejects.toThrow("abort");
     });
 
+    it("throws StorefrontTimeoutError when a cached query times out while the body streams", async () => {
+      mockFetch.mockImplementationOnce(async (_url: string, init: RequestInit) =>
+        createResponseWithBodyFailingOnAbort(init.signal),
+      );
+      const client = createPublicClient({
+        cache: new MemoryKeyValueCache(),
+        fetch: mockFetch,
+        defaultTimeoutInMs: 10,
+      });
+
+      await expect(client.graphql(SHOP_QUERY, { cache: Cache.long() })).rejects.toThrow(
+        StorefrontTimeoutError,
+      );
+    });
+
+    it("throws native AbortError when the consumer aborts a cached query while the body streams", async () => {
+      const controller = new AbortController();
+      mockFetch.mockImplementationOnce(async (_url: string, init: RequestInit) =>
+        createResponseWithBodyFailingOnAbort(init.signal),
+      );
+      const client = createPublicClient({
+        cache: new MemoryKeyValueCache(),
+        fetch: mockFetch,
+        defaultTimeoutInMs: 0,
+      });
+
+      const promise = client.graphql(SHOP_QUERY, {
+        cache: Cache.long(),
+        signal: controller.signal,
+      });
+      await vi.waitFor(() => expect(mockFetch).toHaveBeenCalledOnce());
+      controller.abort();
+
+      await expect(promise).rejects.toMatchObject({ name: "AbortError" });
+    });
+
     it("throws native AbortError on consumer abort, not StorefrontTimeoutError", async () => {
       const controller = new AbortController();
 
@@ -1345,6 +1381,16 @@ function createBuyerTestRequestContext(
     i18n,
     buyerIp: "127.0.0.1",
   });
+}
+
+/** A `200` JSON response whose body never arrives and fails with the abort reason. */
+function createResponseWithBodyFailingOnAbort(signal: AbortSignal | null | undefined): Response {
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      signal?.addEventListener("abort", () => controller.error(signal.reason));
+    },
+  });
+  return new Response(body, { headers: { "content-type": "application/json" } });
 }
 
 function createPublicClient(
