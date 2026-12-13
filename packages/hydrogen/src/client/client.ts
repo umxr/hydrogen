@@ -221,6 +221,8 @@ export function createStorefrontClient(args: CreateStorefrontClientArgs): Storef
   const locale = requestContext.locale;
   const requestHeaders = new Headers(staticHeaders);
   requestContext.applyStorefrontRequestHeaders(requestHeaders);
+  // The Storefront API's CORS policy doesn't allow this header, so a browser fails the preflight.
+  if (typeof document !== "undefined") requestHeaders.delete(HYDROGEN_VERSION_HEADER);
 
   if (clientType === "private") {
     const { buyerIp } = requestContext;

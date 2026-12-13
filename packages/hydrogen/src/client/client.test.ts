@@ -208,6 +208,42 @@ describe("createStorefrontClient", () => {
       expect(headers.get("X-Hydrogen-Version")).toBeTruthy();
     });
 
+    it("sends only headers that the Storefront API allows from a browser", async () => {
+      // Access-Control-Allow-Headers of a store's /api/<version>/graphql.json preflight response.
+      const allowedHeaders = new Set(
+        [
+          "Authorization",
+          "Content-Type",
+          "X-SDK-Variant",
+          "X-SDK-Variant-Source",
+          "X-SDK-Version",
+          "X-Shopify-UniqueToken",
+          "X-Shopify-VisitToken",
+          "X-Shopify-Storefront-Access-Token",
+          "Shopify-Storefront-Id",
+          "Shopify-Storefront-S",
+          "Shopify-Storefront-Y",
+          "Custom-Storefront-Request-Group-ID",
+        ].map((name) => name.toLowerCase()),
+      );
+      vi.stubGlobal("document", {});
+
+      try {
+        const client = createPublicClient({
+          fetch: mockFetch,
+          publicStorefrontToken: "public-token",
+          storefrontId: "gid://shopify/HydrogenStorefront/1",
+        });
+        await client.graphql(SHOP_QUERY);
+
+        const sentHeaders = [...getHeaders(mockFetch).keys()];
+        expect(sentHeaders).toContain("x-sdk-version");
+        expect(sentHeaders.filter((name) => !allowedHeaders.has(name))).toEqual([]);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
     it.each([
       ["public", createPublicClient],
       ["private", createPrivateClient],
